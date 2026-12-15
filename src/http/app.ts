@@ -141,6 +141,8 @@ import { collectionCodeError } from "../shared/collection-code.ts";
 import { APP_VERSION } from "../version.ts";
 import { OfficialUpdateChecker, UpdateCheckUnavailable } from "../update/checker.ts";
 import { SelfUpdateError, SelfUpdateService, selfUpdateApplyRequestSchema } from "../update/self-update.ts";
+import { joinPublicPath, publicUrl } from "../shared/base-path.ts";
+import { authenticationCookiePath, csrfCookieName, sessionCookieName } from "./auth-cookies.ts";
 import { PublicCheckoutRateLimiter } from "./public-checkout-rate-limit.ts";
 import { parseStrictJson, StrictJsonError } from "./strict-json.ts";
 import {
@@ -175,10 +177,6 @@ import {
   type AdminWorkItemType,
 } from "./admin-work-items.ts";
 
-const SESSION_COOKIE = "perpay_session";
-const SECURE_SESSION_COOKIE = "__Host-perpay_session";
-const CSRF_COOKIE = "perpay_csrf";
-const SECURE_CSRF_COOKIE = "__Host-perpay_csrf";
 const SESSION_COOKIE_MAX_AGE_SECONDS = 12 * 60 * 60;
 const MAX_JSON_BODY_BYTES = 16 * 1024;
 const MAX_SITE_JSON_BODY_BYTES = 64 * 1024;
@@ -384,7 +382,8 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
   const cspReportBudget = new PublicCheckoutRateLimiter({sourceBurst:10,sourceRequestsPerSecond:2,globalBurst:60,globalRequestsPerSecond:20});
   const collectionCodeCache = new CollectionCodeSvgCache();
   const probeOperations = new HealthProbeCache<OperationalSummaries>();
-  const adminFrontend = loadAdminFrontend();
+  const basePath = dependencies.config.basePath;
+  const adminFrontend = loadAdminFrontend(undefined, basePath);
   const updateChecker = dependencies.updateChecker ?? new OfficialUpdateChecker();
   const selfUpdate = dependencies.selfUpdate ?? new SelfUpdateService({
     updaterConfig: dependencies.config.updater,
@@ -408,7 +407,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
     context.header("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=()");
     context.header("cross-origin-resource-policy", "same-origin");
     context.header("cross-origin-opener-policy", "same-origin");
-    context.header("reporting-endpoints", 'csp-endpoint="/api/public/v1/csp-report"');
+    context.header("reporting-endpoints", `csp-endpoint="${joinPublicPath(basePath, "/api/public/v1/csp-report")}"`);
     context.header(
       "content-security-policy",
       `default-src 'none'; script-src 'nonce-${cspNonce}' 'strict-dynamic' 'report-sample'; style-src-elem 'self' 'nonce-${cspNonce}'; ` +
@@ -442,6 +441,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
       dependencies.config.secureCookies,
       adminFrontend,
       context.get("cspNonce"),
+      basePath,
     );
     if (response) return context.newResponse(response.body, response);
     await next();
@@ -568,7 +568,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
     });
   }
 
-  app.get("/", (context) => context.redirect("/admin/", 302));
+  app.get("/", (context) => context.redirect(joinPublicPath(basePath, "/admin/"), 302));
   const serveAdmin: MiddlewareHandler<AppEnvironment> = async (context) => {
     if (!adminFrontend) {
       return context.text("管理前端尚未构建。请运行 npm run build，或使用 npm run dev:admin 开发入口。", 503);
@@ -590,7 +590,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
     context.header("cache-control", "no-store");
     return context.html(adminFrontend.render(dependencies.identity.isInitialized(), publicSystemName(dependencies), dependencies.config.setupTokenEnabled, context.get("cspNonce")).replace("<html", dependencies.demoMode ? '<html data-perpay-demo="readonly"' : "<html"));
   };
-  app.get("/admin", (context) => context.redirect("/admin/" + new URL(context.req.url).search, 308));
+  app.get("/admin", (context) => context.redirect(joinPublicPath(basePath, "/admin/") + new URL(context.req.url).search, 308));
   app.get("/admin/*", serveAdmin);
 
   app.get("/checkout/:token", (context) => {
@@ -660,10 +660,12 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
         helpUrl: checkout?.display ? checkout.display.help_url : publicCheckoutHelp(dependencies),
         notFoundDetail: publicCheckoutNotFoundDetail(dependencies),
       checkoutToken: token,
-      internalReturnUrl: new URL(
-        `/api/public/v1/checkouts/${encodeURIComponent(token)}/return`,
+      basePath,
+      internalReturnUrl: publicUrl(
         dependencies.config.publicOrigin,
-      ).href,
+        basePath,
+        `/api/public/v1/checkouts/${encodeURIComponent(token)}/return`,
+      ),
       checkout,
       showProductName: checkout?.display?.show_product_name ?? checkoutProductNameVisible(dependencies),
       qrImageUrl: checkout?.paymentInstructions === null || checkout === null
@@ -772,6 +774,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
       result.sessionToken,
       result.csrfToken,
       dependencies.config.secureCookies,
+      basePath,
       Math.max(1, Math.ceil((result.absoluteExpiresAt - result.createdAt) / 1_000)),
     );
     return context.json({
@@ -784,7 +787,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
     });
   });
 
-  const adminSession = requireAdminSession(dependencies.identity, dependencies.config.secureCookies);
+  const adminSession = requireAdminSession(dependencies.identity, dependencies.config.secureCookies, basePath);
 
   app.get("/api/admin/v1/maintenance/jobs", adminSession, context => {
     if (!dependencies.maintenance) throw new MaintenanceError(503, "maintenance_unavailable", "维护服务尚未启动");
@@ -796,7 +799,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
   });
   app.post("/api/admin/v1/maintenance/jobs", adminSession, async context => {
     requireSameOrigin(context, dependencies.config.publicOrigin);
-    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies);
+    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies, basePath);
     requireJsonContentType(context);
     const request = await readJson(context, maintenanceRequestSchema, MAX_JSON_BODY_BYTES);
     const session = requireCurrentSession(context, dependencies.identity);
@@ -859,7 +862,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
     exportGuard: async (context, next) => {
       requireJsonContentType(context);
       requireSameOrigin(context, dependencies.config.publicOrigin);
-      requireCsrf(context, dependencies.identity, dependencies.config.secureCookies);
+      requireCsrf(context, dependencies.identity, dependencies.config.secureCookies, basePath);
       requireCurrentSession(context, dependencies.identity);
       await next();
     },
@@ -1016,7 +1019,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
   app.delete("/api/admin/v1/archives/:archiveId", adminSession, async context => {
     requireJsonContentType(context);
     requireSameOrigin(context, dependencies.config.publicOrigin);
-    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies);
+    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies, basePath);
     if (dependencies.demoMode) throw new HttpApiError(403, "demo_read_only", "当前操作不可用。");
     const body = await readJson(context, z.object({ expected_sha256: z.string().regex(/^[0-9a-f]{64}$/) }).strict(), MAX_JSON_BODY_BYTES);
     requireCurrentSession(context, dependencies.identity);
@@ -1027,7 +1030,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
   app.post("/api/admin/v1/system/ledger/scan", adminSession, async (context) => {
     requireJsonContentType(context);
     requireSameOrigin(context, dependencies.config.publicOrigin);
-    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies);
+    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies, basePath);
     const body = await readJson(context, z.object({ alipay_account_id: alipayAccountIdSchema.optional() }).strict(), MAX_JSON_BODY_BYTES);
     if (new URL(context.req.url).searchParams.size !== 0) {
       throw new HttpApiError(422, "validation_failed", "手动查账不接受查询参数");
@@ -1113,7 +1116,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
 
   app.post("/api/admin/v1/system/update/apply", adminSession, async (context) => {
     requireSameOrigin(context, dependencies.config.publicOrigin);
-    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies);
+    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies, basePath);
     requireJsonContentType(context);
     const request = await readJson(context, selfUpdateApplyRequestSchema, MAX_JSON_BODY_BYTES);
     const session = requireCurrentSession(context, dependencies.identity);
@@ -1207,33 +1210,33 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
   app.post("/api/admin/v1/session/logout", adminSession, async (context) => {
     requireJsonContentType(context);
     requireSameOrigin(context, dependencies.config.publicOrigin);
-    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies);
+    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies, basePath);
     await readJson(context, emptyObjectSchema, MAX_JSON_BODY_BYTES);
     dependencies.identity.logout(
       context.get("adminSession"),
       identityContext(context, dependencies.config.trustedProxy),
     );
-    clearAuthenticationCookies(context, dependencies.config.secureCookies);
+    clearAuthenticationCookies(context, dependencies.config.secureCookies, basePath);
     return context.body(null, 204);
   });
 
   app.post("/api/admin/v1/sessions/revoke-all", adminSession, async (context) => {
     requireJsonContentType(context);
     requireSameOrigin(context, dependencies.config.publicOrigin);
-    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies);
+    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies, basePath);
     await readJson(context, emptyObjectSchema, MAX_JSON_BODY_BYTES);
     const revoked = dependencies.identity.revokeAllSessions(
       context.get("adminSession"),
       identityContext(context, dependencies.config.trustedProxy),
     );
-    clearAuthenticationCookies(context, dependencies.config.secureCookies);
+    clearAuthenticationCookies(context, dependencies.config.secureCookies, basePath);
     return context.json({ data: { revoked_sessions: revoked } });
   });
 
   app.post("/api/admin/v1/sessions/revoke-others", adminSession, async (context) => {
     requireJsonContentType(context);
     requireSameOrigin(context, dependencies.config.publicOrigin);
-    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies);
+    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies, basePath);
     await readJson(context, emptyObjectSchema, MAX_JSON_BODY_BYTES);
     if (dependencies.demoMode) throw new HttpApiError(403, "demo_read_only", "当前操作不可用。");
     const revoked = dependencies.identity.revokeOtherSessions(
@@ -1246,7 +1249,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
   app.post("/api/admin/v1/sessions/:session_id/revoke", adminSession, async (context) => {
     requireJsonContentType(context);
     requireSameOrigin(context, dependencies.config.publicOrigin);
-    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies);
+    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies, basePath);
     const target = sessionIdSchema.safeParse(context.req.param("session_id"));
     if (!target.success) throw new HttpApiError(422, "validation_failed", "会话标识必须是有效的 UUID");
     await readJson(context, emptyObjectSchema, MAX_JSON_BODY_BYTES);
@@ -1259,7 +1262,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
       identityContext(context, dependencies.config.trustedProxy),
     );
     if (targetSessionId === session.session.sessionId) {
-      clearAuthenticationCookies(context, dependencies.config.secureCookies);
+      clearAuthenticationCookies(context, dependencies.config.secureCookies, basePath);
     }
     return context.body(null, 204);
   });
@@ -1267,7 +1270,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
   app.post("/api/admin/v1/password", adminSession, async (context) => {
     requireJsonContentType(context);
     requireSameOrigin(context, dependencies.config.publicOrigin);
-    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies);
+    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies, basePath);
     const body = await readJson(context, changePasswordSchema, MAX_JSON_BODY_BYTES);
     await dependencies.identity.changePassword(
       context.get("adminSession"),
@@ -1275,14 +1278,14 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
       body.new_password,
       identityContext(context, dependencies.config.trustedProxy),
     );
-    clearAuthenticationCookies(context, dependencies.config.secureCookies);
+    clearAuthenticationCookies(context, dependencies.config.secureCookies, basePath);
     return context.body(null, 204);
   });
 
   app.post("/api/admin/v1/orders/export", adminSession, async (context) => {
     requireJsonContentType(context);
     requireSameOrigin(context, dependencies.config.publicOrigin);
-    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies);
+    requireCsrf(context, dependencies.identity, dependencies.config.secureCookies, basePath);
     const input = await readJson(context, orderExportSchema, MAX_JSON_BODY_BYTES);
     requireCurrentSession(context, dependencies.identity);
     const csv = exportOrders(dependencies.database, input, dependencies.clock?.() ?? Date.now());
@@ -1362,7 +1365,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
   // Resolve the existing capability only on explicit admin navigation, never in list/detail JSON.
   app.get("/api/admin/v1/orders/:orderId/checkout", adminSession, (context) => {
     const token = dependencies.orders.adminCheckoutToken(requireOrderId(context.req.param("orderId")));
-    return context.redirect(`/checkout/${encodeURIComponent(token)}`, 302);
+    return context.redirect(joinPublicPath(basePath, `/checkout/${encodeURIComponent(token)}`), 302);
   });
 
   app.get("/api/admin/v1/orders/:orderId", adminSession, (context) => {
@@ -1374,6 +1377,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
     dependencies.identity,
     dependencies.config.publicOrigin,
     dependencies.config.secureCookies,
+    basePath,
   );
 
   registerEpayRoutes(app, dependencies, {
@@ -1417,7 +1421,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
     app.post("/api/admin/v1/sites", adminSession, financialWrite, async context => {
       const { data: body, raw } = await readJsonWithRaw(context, createSiteInputSchema, MAX_SITE_JSON_BODY_BYTES);
       const result = sites.create(body, siteWrite(context), Date.now(), { rawInput: raw });
-      context.header("location", "/api/admin/v1/sites/" + encodeURIComponent(result.clientId));
+      context.header("location", joinPublicPath(basePath, "/api/admin/v1/sites/" + encodeURIComponent(result.clientId)));
       return context.json({ data: serializeSite(result) }, 201);
     });
     app.get("/api/admin/v1/sites/:clientId", adminSession, context => {
@@ -1562,7 +1566,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
     app.post("/api/admin/v1/alipay-accounts", adminSession, financialWrite, async context => {
       const body = await readJson(context, createAlipayAccountInputSchema, MAX_JSON_BODY_BYTES);
       const data = await alipayAccounts.create(body, settingsAuditContext(context, dependencies));
-      context.header("location", `/api/admin/v1/alipay-accounts/${encodeURIComponent(data.id)}`);
+      context.header("location", joinPublicPath(basePath, `/api/admin/v1/alipay-accounts/${encodeURIComponent(data.id)}`));
       return context.json({ data: accountView(data) }, 201);
     });
     app.put("/api/admin/v1/alipay-accounts/:accountId", adminSession, financialWrite, async context => {
@@ -1633,8 +1637,8 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
         }));
       }
       const identity = adminOrderIdentities(dependencies.database, [result.order.orderId]).get(result.order.orderId);
-      const data = { ...serializeOrder(result.order, dependencies.config.publicOrigin), alipay_account_id: identity?.alipay_account_id ?? null, alipay_account_name: identity?.alipay_account_name ?? null };
-      context.header("location", administratorEndpoint(context, `/orders/${encodeURIComponent(result.order.orderId)}`));
+      const data = { ...serializeOrder(result.order, dependencies.config.publicOrigin, basePath), alipay_account_id: identity?.alipay_account_id ?? null, alipay_account_name: identity?.alipay_account_name ?? null };
+      context.header("location", joinPublicPath(basePath, administratorEndpoint(context, `/orders/${encodeURIComponent(result.order.orderId)}`)));
       return context.json({ data }, result.created ? 201 : 200);
     },
   );
@@ -2221,7 +2225,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
       notifyWebhookAvailable(dependencies, context);
       context.header(
         "location",
-        administratorEndpoint(context, `/webhooks/deliveries/${encodeURIComponent(result.delivery.deliveryId)}`),
+        joinPublicPath(basePath, administratorEndpoint(context, `/webhooks/deliveries/${encodeURIComponent(result.delivery.deliveryId)}`)),
       );
       return context.json(
         {
@@ -2357,8 +2361,8 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
         error_type: error instanceof Error ? error.name : "unknown_error",
       }));
     }
-    const data = serializeOrder(result.order, dependencies.config.publicOrigin);
-    context.header("location", `/api/v1/orders/${encodeURIComponent(result.order.orderId)}`);
+    const data = serializeOrder(result.order, dependencies.config.publicOrigin, basePath);
+    context.header("location", joinPublicPath(basePath, `/api/v1/orders/${encodeURIComponent(result.order.orderId)}`));
     return context.json({ data }, result.created ? 201 : 200);
   });
 
@@ -2371,20 +2375,20 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
       const order = scopedOrders(dependencies, context).getByMerchantOrderNumber(
         parsed.data,
       );
-      return context.json({ data: serializeOrder(order, dependencies.config.publicOrigin) });
+      return context.json({ data: serializeOrder(order, dependencies.config.publicOrigin, basePath) });
     },
   );
 
   app.get("/api/v1/orders/:orderId", signedApi(0), (context) => {
     const orderId = requireOrderId(context.req.param("orderId"));
     const order = scopedOrders(dependencies, context).get(orderId);
-    return context.json({ data: serializeOrder(order, dependencies.config.publicOrigin) });
+    return context.json({ data: serializeOrder(order, dependencies.config.publicOrigin, basePath) });
   });
 
   app.post("/api/v1/orders/:orderId/actions/close", signedApi(0), (context) => {
     const orderId = requireOrderId(context.req.param("orderId"));
     const order = scopedOrders(dependencies, context).close(orderId);
-    return context.json({ data: serializeOrder(order, dependencies.config.publicOrigin) });
+    return context.json({ data: serializeOrder(order, dependencies.config.publicOrigin, basePath) });
   });
 
   app.get("/api/v1/events/:eventId", signedApi(0), (context) => {
@@ -2599,9 +2603,9 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnvironment> {
   return app;
 }
 
-function requireAdminSession(identity: IdentityService, secureCookies: boolean): MiddlewareHandler<AppEnvironment> {
+function requireAdminSession(identity: IdentityService, secureCookies: boolean, basePath = ""): MiddlewareHandler<AppEnvironment> {
   return async (context, next) => {
-    const token = getCookie(context, sessionCookieName(secureCookies));
+    const token = getCookie(context, sessionCookieName(secureCookies, basePath));
     // The console marks reads made without recent input, such as status polling.
     // They are served but do not postpone the idle expiry. Omitting the header
     // only restores the default, so it grants nothing to a caller.
@@ -2619,10 +2623,11 @@ function requireFinancialWrite(
   identity: IdentityService,
   publicOrigin: string,
   secureCookies: boolean,
+  basePath = "",
 ): MiddlewareHandler<AppEnvironment> {
   return async (context, next) => {
     requireSameOrigin(context, publicOrigin);
-    requireCsrf(context, identity, secureCookies);
+    requireCsrf(context, identity, secureCookies, basePath);
     requireJsonContentType(context);
     await next();
   };
@@ -2894,9 +2899,10 @@ function requireCsrf(
   context: Context<AppEnvironment>,
   identity: IdentityService,
   secureCookies: boolean,
+  basePath = "",
 ): void {
   const csrf = context.req.header("x-csrf-token");
-  const csrfCookie = getCookie(context, csrfCookieName(secureCookies));
+  const csrfCookie = getCookie(context, csrfCookieName(secureCookies, basePath));
   if (
     csrf === undefined ||
     csrfCookie === undefined ||
@@ -3029,18 +3035,20 @@ function setAuthenticationCookies(
   sessionToken: string,
   csrfToken: string,
   secure: boolean,
+  basePath = "",
   maxAgeSeconds = SESSION_COOKIE_MAX_AGE_SECONDS,
 ): void {
-  setCookie(context, sessionCookieName(secure), sessionToken, {
-    path: "/",
+  const path = authenticationCookiePath(basePath);
+  setCookie(context, sessionCookieName(secure, basePath), sessionToken, {
+    path,
     httpOnly: true,
     secure,
     sameSite: "Strict",
     maxAge: maxAgeSeconds,
     priority: "High",
   });
-  setCookie(context, csrfCookieName(secure), csrfToken, {
-    path: "/",
+  setCookie(context, csrfCookieName(secure, basePath), csrfToken, {
+    path,
     httpOnly: false,
     secure,
     sameSite: "Strict",
@@ -3049,26 +3057,21 @@ function setAuthenticationCookies(
   });
 }
 
-function clearAuthenticationCookies(context: Context<AppEnvironment>, secure: boolean): void {
-  context.header("clear-site-data", '"cookies", "cache"');
-  deleteCookie(context, sessionCookieName(secure), {
-    path: "/",
+function clearAuthenticationCookies(context: Context<AppEnvironment>, secure: boolean, basePath = ""): void {
+  // Clear-Site-Data applies to the whole origin; never use it on a shared origin
+  // where other applications rely on their own cookies and caches.
+  if (!basePath) context.header("clear-site-data", '"cookies", "cache"');
+  const path = authenticationCookiePath(basePath);
+  deleteCookie(context, sessionCookieName(secure, basePath), {
+    path,
     secure,
     sameSite: "Strict",
   });
-  deleteCookie(context, csrfCookieName(secure), {
-    path: "/",
+  deleteCookie(context, csrfCookieName(secure, basePath), {
+    path,
     secure,
     sameSite: "Strict",
   });
-}
-
-function sessionCookieName(secure: boolean): string {
-  return secure ? SECURE_SESSION_COOKIE : SESSION_COOKIE;
-}
-
-function csrfCookieName(secure: boolean): string {
-  return secure ? SECURE_CSRF_COOKIE : CSRF_COOKIE;
 }
 
 function readApiAuthentication(context: Context<AppEnvironment>): ApiRequestAuthentication {
@@ -4438,7 +4441,7 @@ function serializeAdminOrderDetail(order: AdminOrderDetailProjection, database: 
   };
 }
 
-function serializeOrder(order: OrderProjection, publicOrigin: string) {
+function serializeOrder(order: OrderProjection, publicOrigin: string, basePath = "") {
   return {
     order_id: order.orderId,
     merchant_order_no: order.merchantOrderNo,
@@ -4452,14 +4455,16 @@ function serializeOrder(order: OrderProjection, publicOrigin: string) {
     checkout: {
       status: order.checkout.status,
       token: order.checkoutToken,
-      state_url: new URL(
+      state_url: publicUrl(
+        publicOrigin,
+        basePath,
         `/api/public/v1/checkouts/${encodeURIComponent(order.checkoutToken)}`,
+      ),
+      checkout_url: publicUrl(
         publicOrigin,
-      ).toString(),
-      checkout_url: new URL(
+        basePath,
         `/checkout/${encodeURIComponent(order.checkoutToken)}`,
-        publicOrigin,
-      ).toString(),
+      ),
       expires_at: new Date(order.checkout.expiresAt).toISOString(),
       closed_at: nullableIsoTime(order.checkout.closedAt),
     },
@@ -5089,8 +5094,9 @@ function publicCheckout(dependencies: AppDependencies, token: string): PublicChe
   if (!checkout.returnUrl || !dependencies.database.read(hasEpaySchema)) return checkout;
   const orderId = dependencies.orders.publicCheckoutOrderId(token);
   if (!dependencies.database.read(connection => readEpayOrder(connection, orderId))) return checkout;
-  return { ...checkout, returnUrl: new URL(
-    `/api/public/v1/checkouts/${encodeURIComponent(token)}/return`,
+  return { ...checkout, returnUrl: publicUrl(
     dependencies.config.publicOrigin,
-  ).href };
+    dependencies.config.basePath,
+    `/api/public/v1/checkouts/${encodeURIComponent(token)}/return`,
+  ) };
 }

@@ -21,7 +21,10 @@ function escapeHtmlAttribute(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
-export function loadAdminFrontend(root = new URL("../../../web-dist/admin/", import.meta.url)): AdminFrontend | null {
+export function loadAdminFrontend(
+  root = new URL("../../../web-dist/admin/", import.meta.url),
+  basePath = "",
+): AdminFrontend | null {
   let template: string;
   try {
     template = readFileSync(new URL("index.html", root), "utf8");
@@ -32,8 +35,9 @@ export function loadAdminFrontend(root = new URL("../../../web-dist/admin/", imp
   const themeInline = readFileSync(new URL("theme.js", root), "utf8").trim();
   // Reserve the static theme.js slot and stamp nonce placeholders only on build-time Vite
   // script/modulepreload tags before any runtime values (such as systemName) are interpolated.
+  const themeScript = `${basePath}/admin/theme.js`;
   const preparedTemplate = template
-    .replace('<script src="/admin/theme.js"></script>', THEME_SCRIPT_MARKER)
+    .replace(/<script src="[^"]*\/theme\.js"><\/script>/, THEME_SCRIPT_MARKER)
     .replaceAll("<script ", `<script nonce="${CSP_NONCE_MARKER}" `)
     .replaceAll('<link rel="modulepreload" ', `<link rel="modulepreload" nonce="${CSP_NONCE_MARKER}" `);
   const assets = new Map<string, WebAsset>();
@@ -58,7 +62,7 @@ export function loadAdminFrontend(root = new URL("../../../web-dist/admin/", imp
       .replace(THEME_SCRIPT_MARKER, () =>
         cspNonce
           ? `<script nonce="${escapeHtmlAttribute(cspNonce)}">${themeInline}</script>`
-          : '<script src="/admin/theme.js"></script>',
+          : `<script src="${themeScript}"></script>`,
       )
       .replaceAll(` nonce="${CSP_NONCE_MARKER}"`, () => (cspNonce ? ` nonce="${escapeHtmlAttribute(cspNonce)}"` : ""))
       .replace("__PERPAY_INITIALIZED__", String(initialized))

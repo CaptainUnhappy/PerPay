@@ -435,8 +435,10 @@ export function CheckoutApp({ initial }: { initial: CheckoutInitial }) {
     (!order ||
       ["UNPAID", "EXPIRED", "CLOSED", "UNAVAILABLE", "RATE_LIMITED"].includes(state.visual));
   const blocked = state.busy || state.unavailable || state.retryAt > Date.now();
-  const reloadPath = initial.apiUrl.startsWith("/api/public/v1/checkouts/")
-    ? "/checkout/" + initial.apiUrl.slice("/api/public/v1/checkouts/".length)
+  const checkoutApiPrefix = "/api/public/v1/checkouts/";
+  const checkoutApiIndex = initial.apiUrl.indexOf(checkoutApiPrefix);
+  const reloadPath = checkoutApiIndex >= 0
+    ? initial.apiUrl.slice(0, checkoutApiIndex) + "/checkout/" + initial.apiUrl.slice(checkoutApiIndex + checkoutApiPrefix.length)
     : "";
 
   const stateTone: "success" | "warning" | "danger" | "neutral" =

@@ -103,6 +103,27 @@ describe("public checkout SSR", () => {
     }
     assert.match(noncedHtml, /<script nonce="testNonce1234567890">[^<]*perpay:theme/);
   });
+  it("prefixes every browser-facing URL when mounted below a base path", () => {
+    const token = "pct1_base_path_test";
+    const html = renderCheckoutPage({
+      checkoutToken: token,
+      basePath: "/perpay",
+      internalReturnUrl: "https://pay.example.com/perpay/api/public/v1/checkouts/" + token + "/return",
+      checkout,
+      qrImageUrl: "/api/public/v1/checkouts/" + token + "/qr.svg",
+      initialError: null,
+    });
+    const initial = readCheckoutInitial(html);
+    assert.equal(initial.apiUrl, "/perpay/api/public/v1/checkouts/" + token);
+    assert.equal(initial.qrUrl, "/perpay/api/public/v1/checkouts/" + token + "/qr.svg");
+    assert.equal(initial.logoBaseUrl, "/perpay/api/public/v1/checkouts/" + token + "/logo.png");
+    assert.equal(initial.internalReturnUrl, "https://pay.example.com/perpay/api/public/v1/checkouts/" + token + "/return");
+    assert.ok(html.includes('href="/perpay' + CHECKOUT_PAGE_ASSETS.checkoutStylesheet + '"'));
+    assert.ok(html.includes('src="/perpay' + CHECKOUT_PAGE_ASSETS.checkoutScript + '"'));
+    assert.match(html, /<script src="\/perpay\/assets\/checkout\/theme-[0-9a-f]+\.js"><\/script>/);
+    assert.ok(html.includes('<link rel="preload" as="image" href="/perpay/api/public/v1/checkouts/' + token + '/qr.svg" fetchpriority="high">'));
+    assert.match(html, /<a[^>]+href="\/perpay\/checkout\/pct1_base_path_test"[^>]+data-checkout-reload/);
+  });
   it("renders a compact summary without exposing or reserving the hidden product name", () => {
     const html = renderCheckoutPage({
       checkoutToken: "pct1_hidden-product",

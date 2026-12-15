@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AuthenticatedSession } from "../identity/service.ts";
 import type { AdminFrontend } from "../http/web/admin.ts";
+import { sessionCookieName } from "../http/auth-cookies.ts";
 import type { AppDatabase } from "../database/database.ts";
 import { MaintenanceError, type MaintenanceJob, type MaintenanceRequest, type MaintenanceResult, type MaintenanceState } from "./model.ts";
 
@@ -81,6 +82,7 @@ export class MaintenanceController {
     secureCookies: boolean,
     frontend: AdminFrontend | null,
     cspNonce?: string,
+    basePath = "",
   ): Response | null {
     const path = new URL(request.url).pathname;
     const receipt = this.#latest?.result?.requires_login === true;
@@ -98,7 +100,7 @@ export class MaintenanceController {
       );
     }
     const observer = this.#observer;
-    const cookie = secureCookies ? "__Host-perpay_session" : "perpay_session";
+    const cookie = sessionCookieName(secureCookies, basePath);
     const token = request.headers.get("cookie")?.split(";").map(value => value.trim()).find(value => value.startsWith(cookie + "="))?.slice(cookie.length + 1);
     const authorized = observer !== null && token !== undefined && digest(token) === observer.digest && address === observer.address &&
       Date.now() < Math.min(observer.idle, observer.absolute);

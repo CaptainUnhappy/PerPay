@@ -34,6 +34,8 @@ Copy-Item .env.example .env
 | `epay_v1` | `EPAY_URL`（末尾带 `/`）、`EPAY_PID`、`EPAY_V1_KEY` |
 | `epay_v2` | `EPAY_URL`（末尾带 `/`）、`EPAY_PID`、`EPAY_MERCHANT_PRIVATE_KEY`、`EPAY_PLATFORM_PUBLIC_KEY` |
 
+子路径部署时，导出值会带挂载前缀（例如 `https://example.com/perpay` 或 `https://example.com/perpay/`）；示例会把前缀当作基址，签名仍针对应用内的 `/api/v1/...` 路径。
+
 所有协议均需设置公网 HTTPS 回调地址 `DEMO_NOTIFY_URL`（同步返回地址 `DEMO_RETURN_URL` 可选）。原生模式示例：
 
 ```dotenv

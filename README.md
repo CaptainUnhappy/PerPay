@@ -103,6 +103,8 @@ curl -fsSLo docker-compose.yml https://raw.githubusercontent.com/Mashiro0619/Per
 
 正式部署需通过反向代理提供 HTTPS 并转发至 `http://127.0.0.1:6190`，配置示例与代理 IP 获取方法见 [反向代理部署](docs/reverse-proxy.md)。
 
+如果同一 HTTPS 源下还有其他服务，可以把 PerPay 挂到子路径（例如 `https://example.com/perpay/`）：用 `docker build --build-arg PERPAY_BASE_PATH=/perpay` 重新构建镜像后照常启动，不需要改上面的 Compose 变量，Nginx 只转发 `/perpay/` 前缀。详见[子路径部署](docs/reverse-proxy.md#子路径部署)。
+
 <a id="3-启动"></a>
 
 ### 3. 启动服务
@@ -121,7 +123,7 @@ docker compose ps
 
 服务启动后，按以下顺序完成初始化：
 
-1. **访问后台**：打开 `https://你的域名/admin/`（本机试用访问 [http://localhost:6190/admin/](http://localhost:6190/admin/)）。
+1. **访问后台**：打开 `https://你的域名/admin/`（本机试用访问 [http://localhost:6190/admin/](http://localhost:6190/admin/)）。部署在子路径时，后台地址、收银台和接口都带前缀（例如 `https://你的域名/perpay/admin/`）。
 2. **创建管理员**：执行 `docker compose logs --tail=100 app`，获取最新一条 `administrator_setup_required` 日志中的 `setup_token`，在页面提交并设置管理员密码（至少 6 位，建议使用高强度随机密码）。
 3. **配置支付宝账号**：按后台向导完成 [支付宝配置](docs/alipay-setup.md)（填写 App ID、交换密钥、上传收款码并执行连接测试）。
 4. **创建业务网站**：添加业务网站并绑定收款账号，在「接入与通知」中配置 **易支付 V1/V2** 或 **原生 API** 凭据与通知来源。

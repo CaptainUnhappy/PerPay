@@ -2,6 +2,7 @@ import { isReadOnlyDemo } from "../demo-mode";
 import { setSystemName } from "../branding";
 import { MutationCache, QueryClient } from "@tanstack/react-query";
 
+import { BASE_PATH, stripBasePath } from "@/lib/base-path";
 import { isSameOriginUrl } from "@/lib/origin";
 import { client } from "./generated/client.gen";
 import type { ErrorEnvelope } from "./generated/types.gen";
@@ -56,7 +57,7 @@ export function readCsrfToken(cookie = document.cookie): string | null {
     const separator = part.indexOf("=");
     return [part.slice(0, separator).trim(), part.slice(separator + 1)];
   }));
-  const value = cookies.get("__Host-perpay_csrf") ?? cookies.get("perpay_csrf");
+  const value = cookies.get("__Secure-perpay_csrf") ?? cookies.get("__Host-perpay_csrf") ?? cookies.get("perpay_csrf");
   if (!value) return null;
   try { return decodeURIComponent(value); } catch { return null; }
 }
@@ -87,7 +88,7 @@ export class ApiError extends Error {
 type PriorityRequestInit = RequestInit & { priority?: "high" | "low" | "auto" };
 
 client.setConfig({
-  baseUrl: window.location.origin,
+  baseUrl: window.location.origin + BASE_PATH,
   credentials: "same-origin",
   cache: "no-store",
   redirect: "error",
@@ -114,7 +115,7 @@ client.interceptors.request.use((request) => {
         message: "恢复任务已提交，请在备份设置中查看结果，完成后重新登录。",
       } });
     }
-    const path = new URL(request.url).pathname;
+    const path = stripBasePath(new URL(request.url).pathname);
     if (isReadOnlyDemo() && !["/api/admin/v1/session/login", "/api/admin/v1/session/logout", "/api/admin/v1/orders/export", "/api/admin/v1/audit-events/export"].includes(path)) {
       throw new ApiError(undefined, {error:{code:"demo_read_only",message:"当前操作不可用。"}});
     }
@@ -130,7 +131,7 @@ client.interceptors.request.use((request) => {
 client.interceptors.response.use((response, request) => {
   requireCurrentGeneration(requestGenerations.get(request));
   request.signal.throwIfAborted();
-  if (response.status === 401 && restoreSessionHold === null && !/\/session(?:\/login)?$|\/setup$/.test(new URL(request.url).pathname)) {
+  if (response.status === 401 && restoreSessionHold === null && !/\/session(?:\/login)?$|\/setup$/.test(stripBasePath(new URL(request.url).pathname))) {
     window.dispatchEvent(new Event("perpay:session-expired"));
   }
   return response;

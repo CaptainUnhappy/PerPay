@@ -8,6 +8,7 @@ import { useParams } from "react-router";
 import { queryClient, refreshOperationalData, result, type AdminOrderDetail, type AdminOrderEvent, type PaymentMatchDetail } from "@/api/client";
 import { Link, useDetailBack } from "@/navigation";
 import { eventExplanation, isHistoricalException } from "@/lib/detail-summary";
+import { BASE_PATH } from "@/lib/base-path";
 import { money } from "@/lib/format";
 import { label } from "@/lib/labels";
 import { StatusBadge, OrderStatusBadge, paymentBasisDescription } from "@/components/business-status";
@@ -202,7 +203,7 @@ function OrderDesk({ order }: { order: AdminOrderDetail }) {
 
   const checkout: RecordAction = {
     label: unpaid && order.checkout.status === "OPEN" ? "打开收银台" : "查看收银台结果",
-    href: "/api/admin/v1" + (clientId ? "/sites/" + encodeURIComponent(clientId) : "") + "/orders/" + encodeURIComponent(order.order_id) + "/checkout",
+    href: BASE_PATH + "/api/admin/v1" + (clientId ? "/sites/" + encodeURIComponent(clientId) : "") + "/orders/" + encodeURIComponent(order.order_id) + "/checkout",
     title: "在新标签页查看收银台",
   };
   const paymentCount = active.length + exceptions.length;

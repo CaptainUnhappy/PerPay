@@ -36,10 +36,12 @@ export interface CheckoutPageInput {
   readonly checkoutToken: string;
   readonly internalReturnUrl?: string;
   readonly checkout: PublicCheckoutProjection | null;
+  /** App-relative path (no base path); renderCheckoutPage adds basePath before emitting it. */
   readonly qrImageUrl: string | null;
   readonly initialError: CheckoutPageInitialError | null;
   readonly showProductName?: boolean;
   readonly cspNonce?: string;
+  readonly basePath?: string;
 }
 
 export type CheckoutVisualState =
@@ -82,6 +84,7 @@ export function renderCheckoutPage(input: CheckoutPageInput): string {
   if (!checkoutFrontend)
     throw new Error("公开收银台尚未构建，请运行 npm run build:checkout");
   const missing = input.checkout === null && input.initialError?.status === 404;
+  const basePath = input.basePath ?? "";
   const order = input.checkout;
   const showProductName =
     input.showProductName === false
@@ -103,12 +106,12 @@ export function renderCheckoutPage(input: CheckoutPageInput): string {
     serverTime: input.serverTime ?? Date.now(),
     demoMode: input.demoMode ?? false,
     showProductName,
-    apiUrl: missing ? "" : checkoutApiPath(input.checkoutToken),
+    apiUrl: missing ? "" : basePath + checkoutApiPath(input.checkoutToken),
     ...(input.internalReturnUrl ? { internalReturnUrl: input.internalReturnUrl } : {}),
     qrUrl: missing
       ? ""
-      : (input.qrImageUrl ?? checkoutQrPath(input.checkoutToken)),
-    ...(missing ? {} : { logoBaseUrl: checkoutLogoPath(input.checkoutToken) }),
+      : basePath + (input.qrImageUrl ?? checkoutQrPath(input.checkoutToken)),
+    ...(missing ? {} : { logoBaseUrl: basePath + checkoutLogoPath(input.checkoutToken) }),
     qrAvailable: input.qrImageUrl !== null,
     alipayLaunchAvailable: order?.paymentInstructions
       ? alipayQrLaunchUrl(order.paymentInstructions.collectionCodePayload) !== null
@@ -159,7 +162,7 @@ export function renderCheckoutPage(input: CheckoutPageInput): string {
   const nonceAttr = input.cspNonce ? ' nonce="' + escapeHtml(input.cspNonce) + '"' : "";
   const themeTag = input.cspNonce
     ? '<script' + nonceAttr + '>' + checkoutFrontend.themeInline + '</script>'
-    : '<script src="' + checkoutFrontend.theme + '"></script>';
+    : '<script src="' + basePath + checkoutFrontend.theme + '"></script>';
   const logoVersion =
     typeof orderDisplay?.logo_version === "string" &&
     isCheckoutLogoVersion(orderDisplay.logo_version)
@@ -185,7 +188,7 @@ export function renderCheckoutPage(input: CheckoutPageInput): string {
     qrPreloadTag +
     themeTag +
     checkoutFrontend.styles
-      .map((href) => '<link rel="stylesheet" href="' + href + '">')
+      .map((href) => '<link rel="stylesheet" href="' + basePath + href + '">')
       .join("") +
     '</head><body><div id="checkout-root" data-initial="' +
     escapeHtml(JSON.stringify(initial)) +
@@ -194,7 +197,7 @@ export function renderCheckoutPage(input: CheckoutPageInput): string {
     '</div><script' +
     nonceAttr +
     ' type="module" src="' +
-    checkoutFrontend.script +
+    basePath + checkoutFrontend.script +
     '"></script></body></html>'
   );
 }

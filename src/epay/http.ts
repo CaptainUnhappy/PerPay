@@ -6,6 +6,7 @@ import { currentAuditContext } from "../audit/context.ts";
 import type { AppDependencies, AppEnvironment } from "../http/app.ts";
 import { createOrderRequestSchema, type OrderProjection } from "../orders/model.ts";
 import { OrderError } from "../orders/service.ts";
+import { publicBaseUrl, publicUrl } from "../shared/base-path.ts";
 import { prepareReturnUrl } from "../orders/return-url.ts";
 import { prepareWebhookTarget } from "../notifications/model.ts";
 import { SiteError } from "../sites/store.ts";
@@ -64,12 +65,13 @@ function assertV2ReadParameters(action: EpayReadAction, parameters: EpayParamete
   }
 }
 
-export function serializeEpay(configuration: EpaySiteSnapshot, publicOrigin: string) {
+export function serializeEpay(configuration: EpaySiteSnapshot, publicOrigin: string, basePath = "") {
   return {
     client_id: configuration.siteId, pid: configuration.pid, revision: configuration.revision,
     v1_enabled: configuration.v1Enabled, v2_enabled: configuration.v2Enabled,
     v1_key_version: configuration.v1KeyVersion, merchant_key_version: configuration.merchantKeyVersion,
     platform_key_version: configuration.platformKeyVersion, public_origin: publicOrigin,
+    public_base_url: publicBaseUrl(publicOrigin, basePath),
   };
 }
 
@@ -79,10 +81,10 @@ export function registerEpayRoutes(app: Hono<AppEnvironment>, dependencies: AppD
   const now = dependencies.clock ?? Date.now;
   const siteId = (context: Context<AppEnvironment>) => siteClientIdSchema.parse(context.req.param("clientId"));
   app.get("/api/admin/v1/sites/:clientId/epay", options.adminSession, context =>
-    context.json({ data: serializeEpay(epay.get(siteId(context)), dependencies.config.publicOrigin) }));
+    context.json({ data: serializeEpay(epay.get(siteId(context)), dependencies.config.publicOrigin, dependencies.config.basePath) }));
   app.put("/api/admin/v1/sites/:clientId/epay", options.adminSession, options.financialWrite, async context => {
     const body = await options.readJson(context, epayConfigurationInputSchema, 1024);
-    return context.json({ data: serializeEpay(epay.update(siteId(context), body, options.audit(context), now()), dependencies.config.publicOrigin) });
+    return context.json({ data: serializeEpay(epay.update(siteId(context), body, options.audit(context), now()), dependencies.config.publicOrigin, dependencies.config.basePath) });
   });
   const purposes = { epay_v1: "v1_key", epay_merchant: "v2_merchant", epay_platform: "v2_platform" } as const;
   for (const [name, purpose] of Object.entries(purposes)) {
@@ -98,7 +100,7 @@ export function registerEpayRoutes(app: Hono<AppEnvironment>, dependencies: AppD
         purpose === "v2_merchant" ? value.credentials.merchantPrivateKey : value.credentials.platformPrivateKey;
       const publicKey = purpose === "v1_key" ? null :
         purpose === "v2_merchant" ? value.credentials.merchantPublicKey : value.credentials.platformPublicKey;
-      return context.json({ data: { configuration: serializeEpay(value.configuration, dependencies.config.publicOrigin),
+      return context.json({ data: { configuration: serializeEpay(value.configuration, dependencies.config.publicOrigin, dependencies.config.basePath),
         secret, public_key: publicKey } });
     });
   }
@@ -124,16 +126,17 @@ export function registerEpayRoutes(app: Hono<AppEnvironment>, dependencies: AppD
       protocol: body.protocol, siteRevision: body.site_revision, epayRevision: body.epay_revision,
     }, options.audit(context), now());
     const origin = dependencies.config.publicOrigin;
+    const serviceUrl = publicBaseUrl(origin, dependencies.config.basePath);
     const values: Record<string, string> = {
       PAYMENT_PROTOCOL: body.protocol, DEMO_NOTIFY_URL: notifyUrl,
       DEMO_RETURN_URL: returnUrl, DEMO_PORT: "3001",
       DEMO_DATA_DIR: `./data/${id}-${body.protocol}`,
     };
     if (body.protocol === "native") {
-      Object.assign(values, { PERPAY_URL: origin, PERPAY_CLIENT_ID: snapshot.site.apiClientId,
+      Object.assign(values, { PERPAY_URL: serviceUrl, PERPAY_CLIENT_ID: snapshot.site.apiClientId,
         PERPAY_API_SECRET: snapshot.apiSecret!, PERPAY_WEBHOOK_SECRET: snapshot.webhookSecret! });
     } else {
-      Object.assign(values, { EPAY_URL: `${origin.replace(/\/$/, "")}/`, EPAY_PID: snapshot.configuration.pid });
+      Object.assign(values, { EPAY_URL: `${serviceUrl}/`, EPAY_PID: snapshot.configuration.pid });
       if (body.protocol === "epay_v1") values.EPAY_V1_KEY = snapshot.credentials!.v1Key!;
       else Object.assign(values, { EPAY_MERCHANT_PRIVATE_KEY: singleLineKey(snapshot.credentials!.merchantPrivateKey!),
         EPAY_PLATFORM_PUBLIC_KEY: singleLineKey(snapshot.credentials!.platformPublicKey!) });
@@ -190,7 +193,7 @@ export function registerEpayRoutes(app: Hono<AppEnvironment>, dependencies: AppD
       if (selected === "create" || selected === "submit") {
         options.requireReady();
         const order = createEpayOrder(dependencies, epay, credentials, protocol, parameters, selected === "submit", options.requireBackground);
-        const checkout = new URL(`/checkout/${encodeURIComponent(order.checkoutToken)}`, dependencies.config.publicOrigin).href;
+        const checkout = publicUrl(dependencies.config.publicOrigin, dependencies.config.basePath, `/checkout/${encodeURIComponent(order.checkoutToken)}`);
         if (selected === "submit") return context.redirect(checkout, 302);
         const metadata = epay.order(order.orderId)!;
         result = protocol === "epay_v1" ? { code: success, msg: "success", trade_no: metadata.tradeNo, payurl: checkout } :

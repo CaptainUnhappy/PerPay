@@ -23,9 +23,11 @@ describe("deployment configuration", () => {
     assert.equal(config.masterKey.byteLength, 32);
     assert.equal(config.backupIntervalMilliseconds, 86_400_000);
     assert.match(config.databasePath, /perpay\.sqlite3$/u);
+    assert.equal(config.basePath, "");
     assert.deepEqual(Object.keys(config).sort(), [
       "backupDir",
       "backupIntervalMilliseconds",
+      "basePath",
       "dataDir",
       "databasePath",
       "host",
@@ -36,6 +38,15 @@ describe("deployment configuration", () => {
       "setupTokenEnabled",
       "trustedProxy",
     ]);
+  });
+
+  it("accepts a normalized base path and rejects unsafe mount prefixes", () => {
+    for (const [value, expected] of [["/perpay", "/perpay"], ["/perpay/", "/perpay"], ["/a/b", "/a/b"], ["/", ""], ["", ""]]) {
+      assert.equal(loadConfig({ PERPAY_MASTER_KEY: MASTER_KEY, PERPAY_BASE_PATH: value }).basePath, expected);
+    }
+    for (const value of ["perpay", "//perpay", "/perpay?x=1", "/perpay#x", "/../perpay", "/perpay//x", "/per pay", "/perpay/%2e%2e"]) {
+      assert.throws(() => loadConfig({ PERPAY_MASTER_KEY: MASTER_KEY, PERPAY_BASE_PATH: value }), /PERPAY_BASE_PATH/u);
+    }
   });
 
   it("accepts explicit initialization-token settings", () => {

@@ -5,13 +5,15 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 import { adminInitialization } from "./dev/initialization.ts";
 import { adminBasePath } from "./dev/base-path.ts";
+import { normalizeBasePath } from "../src/shared/base-path.ts";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const backend = process.env.PERPAY_DEV_API_URL ?? "http://localhost:6190";
+const basePath = normalizeBasePath(process.env.PERPAY_BASE_PATH);
 
 export default defineConfig({
   root,
-  base: "/admin/",
+  base: basePath + "/admin/",
   plugins: [
     adminBasePath(),
     adminInitialization(backend),
@@ -46,9 +48,10 @@ export default defineConfig({
     port: 6191,
     strictPort: true,
     proxy: {
-      "/api": {
+      [basePath + "/api"]: {
         target: backend,
         changeOrigin: true,
+        rewrite: (path) => path.slice(basePath.length),
         configure(proxy) {
           proxy.on("proxyReq", (proxyRequest, request) => {
             const origin = request.headers.origin;
@@ -61,9 +64,9 @@ export default defineConfig({
           });
         },
       },
-      "/checkout": { target: backend, changeOrigin: true },
-      "/assets/app": { target: backend, changeOrigin: true },
-      "/assets/checkout": { target: backend, changeOrigin: true },
+      [basePath + "/checkout"]: { target: backend, changeOrigin: true, rewrite: (path) => path.slice(basePath.length) },
+      [basePath + "/assets/app"]: { target: backend, changeOrigin: true, rewrite: (path) => path.slice(basePath.length) },
+      [basePath + "/assets/checkout"]: { target: backend, changeOrigin: true, rewrite: (path) => path.slice(basePath.length) },
     },
   },
   test: {

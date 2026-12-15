@@ -59,8 +59,10 @@ describe('standalone PerPay caller demo', () => {
   });
   it('rejects placeholder keys, unsafe URLs and arbitrary request targets', () => {
     assert.throws(() => decodeKey('replace-me', 'API'));
-    for (const url of ['http://remote.example', 'https://user:pass@example.com', 'https://example.com/admin', 'https://example.com/?x=1']) assert.throws(() => perpayOrigin(url));
+    for (const url of ['http://remote.example', 'https://user:pass@example.com', 'https://example.com/a//b', 'https://example.com/?x=1']) assert.throws(() => perpayOrigin(url));
     assert.equal(perpayOrigin(origin), origin);
+    assert.equal(perpayOrigin('https://example.com/perpay/'), 'https://example.com/perpay');
+    assert.equal(perpayOrigin('https://example.com/perpay'), 'https://example.com/perpay');
     assert.throws(() => signRequest(secret, config.clientId, 'GET', 'https://evil.example', Buffer.alloc(0)));
   });
   it('requires explicit real-order confirmation and parses decimal amounts without floats', () => {
@@ -91,6 +93,13 @@ describe('standalone PerPay caller demo', () => {
     const checkoutUrl = 'http://localhost:6190/checkout/pct1_' + 'a'.repeat(43);
     const order = { ...current, payment: { status: current.payment_status }, refund: { status: current.refund_status }, checkout: { checkout_url: checkoutUrl, status: 'OPEN' } };
     assert.equal(orderSnapshot(order, configured.url).checkout_url, checkoutUrl);
+    const base = 'http://localhost:6190/perpay';
+    const baseCheckout = base + '/checkout/pct1_' + 'a'.repeat(43);
+    const baseOrder = { ...order, checkout: { ...order.checkout, checkout_url: baseCheckout } };
+    assert.equal(readConfig({ ...env, PERPAY_URL: base }).url, base);
+    assert.equal(orderSnapshot(baseOrder, base).checkout_url, baseCheckout);
+    assert.throws(() => orderSnapshot(order, base));
+    assert.throws(() => orderSnapshot(baseOrder, origin));
   });
   it('disables redirects and signs exactly the body passed to fetch', async () => {
     let observed;

@@ -16,14 +16,26 @@ export function decodeKey(value, name) {
   if (bytes.length !== 32 || bytes.toString('base64url') !== value) throw new Error(name + ' 格式不正确。');
   return bytes;
 }
-export function perpayOrigin(value) {
+export function perpayBase(value) {
   let url;
   try { url = new URL(value); } catch { throw new Error('PERPAY_URL 必须是 PerPay 的完整地址。'); }
-  if (url.username || url.password || url.search || url.hash || url.pathname !== '/' ||
+  const basePath = url.pathname.replace(/\/+$/, '');
+  if (url.username || url.password || url.search || url.hash ||
+    (basePath !== '' && !/^\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*$/.test(basePath)) ||
     (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))) {
-    throw new Error('PERPAY_URL 只填写 HTTPS 来源（本机可用 HTTP），不要包含路径、凭据或查询参数。');
+    throw new Error('PERPAY_URL 只填写 HTTPS 来源（本机可用 HTTP），可以带挂载前缀，不要包含凭据或查询参数。');
   }
-  return url.origin;
+  return { origin: url.origin, basePath, base: url.origin + basePath };
+}
+export function perpayOrigin(value) { return perpayBase(value).base; }
+export function parseCheckoutUrl(baseValue, value) {
+  const base = perpayBase(baseValue);
+  let url;
+  try { url = new URL(value); } catch { return null; }
+  const prefix = base.basePath + '/checkout/';
+  if (url.origin !== base.origin || url.username || url.password || url.search || url.hash ||
+    !url.pathname.startsWith(prefix) || !/^pct1_[A-Za-z0-9_-]{43}$/.test(url.pathname.slice(prefix.length))) return null;
+  return url;
 }
 export function signRequest(secret, clientId, method, target, body, now = Date.now(), nonce = randomBytes(32).toString('base64url')) {
   clientId = validateClientId(clientId);
@@ -102,10 +114,8 @@ export function validateSnapshot(snapshot) {
 export function orderSnapshot(order, origin) {
   let checkoutUrl = null;
   if (order.checkout?.checkout_url) {
-    const url = new URL(order.checkout.checkout_url);
-    if (url.origin !== origin || url.username || url.password || url.search || url.hash || !/^\/checkout\/pct1_[A-Za-z0-9_-]{43}$/.test(url.pathname)) {
-      throw new DemoError(502, '收银台地址不是配置的 PerPay 来源，请核对 PERPAY_URL。');
-    }
+    const url = parseCheckoutUrl(origin, order.checkout.checkout_url);
+    if (!url) throw new DemoError(502, '收银台地址不是配置的 PerPay 来源，请核对 PERPAY_URL。');
     checkoutUrl = url.href;
   }
   return validateSnapshot({

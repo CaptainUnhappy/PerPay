@@ -13744,6 +13744,7 @@ components:
         - merchant_key_version
         - platform_key_version
         - public_origin
+        - public_base_url
       properties:
         client_id:
           type: string
@@ -13776,6 +13777,10 @@ components:
         public_origin:
           type: string
           format: uri
+        public_base_url:
+          type: string
+          format: uri
+          description: Public service base URL including the configured base path; use it as the native API base or the EasyPay gateway address.
     SiteEpayEnvelope:
       type: object
       additionalProperties: false

@@ -23,6 +23,7 @@ import {
 } from "./infrastructure/network/trusted-proxy.ts";
 import { pathsOverlap } from "./infrastructure/storage/path-separation.ts";
 import { syncDirectory } from "./database/maintenance-lock.ts";
+import { normalizeBasePath } from "./shared/base-path.ts";
 
 const MASTER_KEY_BYTES = 32;
 const MASTER_KEY_HEX_LENGTH = MASTER_KEY_BYTES * 2;
@@ -37,6 +38,7 @@ const rawDeploymentConfigSchema = z.object({
   PERPAY_MASTER_KEY: z.string().length(MASTER_KEY_HEX_LENGTH).regex(masterKeyHexPattern).optional(),
   PERPAY_SECRETS_DIR: z.string().trim().min(1).optional(),
   PERPAY_PUBLIC_URL: z.string().trim().min(1).default("http://localhost:6190"),
+  PERPAY_BASE_PATH: z.string().default(""),
   PERPAY_TRUSTED_PROXY_CIDRS: z.string().default(""),
   PERPAY_SETUP_TOKEN_ENABLED: z.enum(["true", "false"]).default("true"),
   // Kept as a non-Compose compatibility fallback for local health probes.
@@ -65,6 +67,7 @@ export interface DeploymentConfig {
   readonly databasePath: string;
   readonly masterKey: Buffer;
   readonly publicOrigin: string;
+  readonly basePath: string;
   readonly secureCookies: boolean;
   readonly setupTokenEnabled: boolean;
   readonly trustedProxy: TrustedProxyPolicy;
@@ -86,6 +89,17 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): Deploy
   }
 
   const publicUrl = parsePublicUrl(parsed.data.PERPAY_PUBLIC_URL);
+  let basePath: string;
+  try {
+    basePath = normalizeBasePath(parsed.data.PERPAY_BASE_PATH);
+  } catch (error) {
+    throw new Error(
+      `configuration validation failed: PERPAY_BASE_PATH ${
+        error instanceof Error ? error.message : "is invalid"
+      }`,
+      { cause: error },
+    );
+  }
   let trustedProxy: TrustedProxyPolicy;
   try {
     trustedProxy = parseTrustedProxyPolicy(parsed.data.PERPAY_TRUSTED_PROXY_CIDRS);
@@ -133,6 +147,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): Deploy
     databasePath: resolve(dataDir, "perpay.sqlite3"),
     masterKey,
     publicOrigin: publicUrl.origin,
+    basePath,
     secureCookies: publicUrl.protocol === "https:",
     setupTokenEnabled: parsed.data.PERPAY_SETUP_TOKEN_ENABLED === "true",
     trustedProxy,

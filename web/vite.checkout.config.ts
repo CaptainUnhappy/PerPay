@@ -2,10 +2,12 @@ import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
+import { normalizeBasePath } from "../src/shared/base-path.ts";
 const root = fileURLToPath(new URL(".", import.meta.url));
+const basePath = normalizeBasePath(process.env.PERPAY_BASE_PATH);
 export default defineConfig(({ mode }) => ({
   root,
-  base: "/assets/checkout/",
+  base: basePath + "/assets/checkout/",
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   publicDir: mode === "server" ? false : "public",

@@ -1959,6 +1959,7 @@ export type SiteEpayConfiguration = {
     merchant_key_version: number;
     platform_key_version: number;
     public_origin: string;
+    public_base_url: string;
 };
 export type SiteEpayEnvelope = {
     data: SiteEpayConfiguration;

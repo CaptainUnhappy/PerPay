@@ -15,7 +15,7 @@
 
 | 参数 | 说明 |
 | --- | --- |
-| `PERPAY_URL` | PerPay 基址，如 `https://pay.example.com`（不含 `/admin` 或 `/api`） |
+| `PERPAY_URL` | PerPay 基址，如 `https://pay.example.com`（不含 `/admin` 或 `/api`）；子路径部署时为带前缀的基础地址，如 `https://example.com/perpay` |
 | `PERPAY_CLIENT_ID` | 当前网站的客户端 ID |
 | `PERPAY_API_SECRET` | API 密钥，用于对发往 PerPay 的请求签名 |
 | 通知签名密钥 | 独立密钥，用于验证 PerPay 推送的回调通知签名 |
@@ -43,6 +43,8 @@ base64url nonce
 ```
 
 请求须携带 5 个认证头：`X-PerPay-Client-Id`、`X-PerPay-Timestamp`、`X-PerPay-Nonce`、`X-PerPay-Signature-Version: v1`、`X-PerPay-Signature`。
+
+> **子路径部署**：签名文本里的规范化路径始终是应用内相对路径（例如 `/api/v1/orders`），不要包含挂载前缀；请求 URL 则是 `PERPAY_URL` 加该路径（例如 `https://example.com/perpay/api/v1/orders`）。
 
 Node.js 项目可直接复用 [perpay.mjs](../examples/node-client/perpay.mjs)；其他语言实现请遵循 [路径规范化规则](../USAGE.md#2-请求签名) 并使用 [签名测试向量](signature-vectors.md) 校验：
 

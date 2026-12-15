@@ -9,6 +9,9 @@ COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
 
 FROM dependencies AS build
+# Optional mount prefix baked into the admin/checkout bundles, for example /perpay.
+ARG PERPAY_BASE_PATH=""
+ENV PERPAY_BASE_PATH=$PERPAY_BASE_PATH
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 COPY web ./web
@@ -16,6 +19,7 @@ RUN npm run build && npm prune --omit=dev --ignore-scripts
 
 FROM ${NODE_IMAGE} AS runtime
 ARG APP_VERSION
+ARG PERPAY_BASE_PATH=""
 WORKDIR /app
 
 LABEL org.opencontainers.image.title="PerPay" \
@@ -26,7 +30,8 @@ LABEL org.opencontainers.image.title="PerPay" \
 ENV NODE_ENV=production \
     PERPAY_HOST=0.0.0.0 \
     PERPAY_PORT=6190 \
-    PERPAY_DATA_DIR=/data
+    PERPAY_DATA_DIR=/data \
+    PERPAY_BASE_PATH=$PERPAY_BASE_PATH
 
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dist ./dist

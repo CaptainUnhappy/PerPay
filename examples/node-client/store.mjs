@@ -2,7 +2,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { DemoError, validateSnapshot, validateClientId } from './perpay.mjs';
+import { DemoError, validateSnapshot, validateClientId, parseCheckoutUrl } from './perpay.mjs';
 
 export class DemoStore {
   constructor(filename, origin, siteId, protocol = 'native') {
@@ -61,10 +61,8 @@ export class DemoStore {
     this.db.prepare('UPDATE orders SET last_error = ?, updated_at = ? WHERE merchant_order_no = ?').run(message.slice(0, 500), Date.now(), no);
   }
   saveCheckout(no, created) {
-    const url = new URL(created.checkout_url);
-    if (this.protocol === 'native' || !/^[1-9]\d{0,63}$/.test(created.order_id) ||
-        url.origin !== this.origin || url.username || url.password || url.search || url.hash ||
-        !/^\/checkout\/pct1_[A-Za-z0-9_-]{43}$/.test(url.pathname)) throw new DemoError(502, '创建响应的订单或收银台地址无效。');
+    const url = parseCheckoutUrl(this.origin, created.checkout_url);
+    if (this.protocol === 'native' || !/^[1-9]\d{0,63}$/.test(created.order_id) || !url) throw new DemoError(502, '创建响应的订单或收银台地址无效。');
     this.transaction(() => {
       const row = this.get(no);
       if (!row) throw new DemoError(404, '本地没有这个业务订单。');

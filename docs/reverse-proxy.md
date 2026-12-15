@@ -8,11 +8,14 @@
 | --- | --- | --- |
 | 宿主机代理 | Nginx 直接运行在宿主机，通过 `127.0.0.1:6190` 转发 | [宿主机代理](#宿主机代理) |
 | 同网络容器代理 | Nginx 以容器方式运行并与 PerPay 共享自定义 Docker 网络 | [同网络容器代理](#同网络容器代理) |
+| 子路径部署 | 同一个 HTTPS 源下还运行其他服务，把 PerPay 挂在 `/perpay/` 等子路径 | [子路径部署](#子路径部署) |
 
-配置前先在 `docker-compose.yml` 顶部确认以下两个参数：
+配置前先在 `docker-compose.yml` 顶部确认以下参数：
 
-- `x-perpay-public-url`：外部访问地址，如 `https://pay.example.com`（必须为 HTTPS 且不含路径）。
+- `x-perpay-public-url`：外部访问地址，如 `https://pay.example.com`（必须为 HTTPS 且只包含协议、主机和可选的端口，不含路径）。
 - `x-perpay-trusted-proxy-cidrs`：可信反向代理来源网段（CIDR），用于正确解析 `X-Forwarded-For` 中的真实客户端 IP（登录限流、审计日志与管理员 IP 白名单均依赖该值）。
+
+挂载子路径不修改 Compose 变量，而是在构建镜像时传入 `PERPAY_BASE_PATH`（见下节）。
 
 ---
 
@@ -70,6 +73,46 @@ curl -fsS https://pay.example.com/healthz
 ```
 
 健康检查通过后，访问 `https://你的域名/admin/` 完成 [初始化](../README.md#初始化)。登录后进入 **系统设置 → 密钥与安全 → 管理员 IP 白名单 → 编辑**，核对页面显示的 **当前识别 IP** 是否为客户端真实公网 IP。
+
+---
+
+<a id="子路径部署"></a>
+
+## 子路径部署
+
+同一个 HTTPS 源下还运行着其他服务时，可以把 PerPay 挂到一个子路径（例如 `/perpay/`），根路径和其他路径保持原样。PerPay 会在服务端生成带前缀的后台、收银台、静态资源、API 和回调地址，并把登录 Cookie 限制在该子路径下；Nginx 只负责把前缀去掉后转发给容器。
+
+1. 用构建参数重新构建镜像。`PERPAY_BASE_PATH` 只能使用简单的路径段，不能带查询、锚点或结尾斜杠；`x-perpay-public-url` 仍然只写协议、主机和可选的端口：
+
+   ```sh
+   docker build --build-arg PERPAY_BASE_PATH=/perpay -t ghcr.io/mashiro0619/perpay:latest .
+   docker compose up -d
+   ```
+
+   前端静态资源和 API 地址在构建时写入，单独改运行环境变量不够；镜像的默认运行环境也会带上同一个 `PERPAY_BASE_PATH`。如果手动覆盖运行环境，必须与构建参数保持一致，否则页面会请求错误的路径。
+
+2. 在同一个 443 `server` 块中增加前缀转发，其余 `location` 保持不变：
+
+   ```nginx
+   location = /perpay {
+       return 308 /perpay/;
+   }
+   location ^~ /perpay/ {
+       proxy_pass http://127.0.0.1:6190/;
+       proxy_http_version 1.1;
+       proxy_set_header Host $host;
+       proxy_set_header X-Forwarded-Proto https;
+       proxy_set_header X-Forwarded-For $remote_addr;
+   }
+   ```
+
+   `proxy_pass` 结尾的 `/` 会去掉 `/perpay/` 前缀再交给 PerPay。不要额外把根路径 `/` 转发给 PerPay，也不要为子路径再配置一个独立的重写规则。
+
+3. 重载 Nginx 后验证 `https://example.com/perpay/healthz`，再从 `https://example.com/perpay/admin/` 进入后台。原生 API 和易支付接入地址也会带上前缀，后台“网站接入助手”里的服务地址现在会直接给出正确的 `https://example.com/perpay`。
+
+> **更新与签名约定**：子路径镜像不在官方镜像仓库里，后台“在线一键更新”和 `docker compose pull` 会换回根路径的官方镜像，不要用于子路径部署；更新时拉取新源码后重新执行上面的 `docker build`。原生 API 客户端仍然对应用内相对路径（如 `/api/v1/orders`）签名，再把请求发到 `PERPAY_URL` + 该路径（例如 `https://example.com/perpay/api/v1/orders`）；不要签带前缀的路径。
+
+子路径模式下登录 Cookie 使用 `__Secure-perpay_session` / `__Secure-perpay_csrf` 并限定 `Path=/perpay`（根路径部署仍使用原来的 `__Host-` Cookie），不会发送给同源的其他服务；退出登录时也不会发送会清空整个源 Cookie 的 `Clear-Site-Data`。因此，**修改子路径或从根路径切到子路径后，需要重新登录**。
 
 ---
 

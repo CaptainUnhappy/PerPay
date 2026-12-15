@@ -42,7 +42,9 @@ function renderOrders(orders, origin) {
     const actions = element('div', '', 'actions');
     if (snapshot?.checkout_url && snapshot.payment_status === 'UNPAID' && snapshot.checkout_status === 'OPEN' && (!snapshot.expires_at || Date.parse(snapshot.expires_at) > Date.now())) {
       const url = new URL(snapshot.checkout_url);
-      if (url.origin === origin && url.pathname.startsWith('/checkout/')) {
+      const base = new URL(origin);
+      const basePath = base.pathname.replace(/\/+$/, '');
+      if (url.origin === base.origin && url.pathname.startsWith(basePath + '/checkout/')) {
         const link = element('a', '打开收银台'); link.href = url.href; link.target = '_blank'; link.rel = 'noreferrer'; actions.append(link);
       }
     }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { constants, createHash, createPrivateKey, createPublicKey, sign, timingSafeEqual, verify } from 'node:crypto';
-import { DemoError, MERCHANT_NO, perpayOrigin } from './perpay.mjs';
+import { DemoError, MERCHANT_NO, parseCheckoutUrl, perpayOrigin } from './perpay.mjs';
 
 export function epayContent(parameters, protocol) {
   return Object.keys(parameters).sort().filter(key => {
@@ -143,8 +143,8 @@ export class EpayClient {
     const result = await this.request(this.config.protocol === 'epay_v1' ? '/mapi.php' : '/api/pay/create', parameters);
     const payurl = this.config.protocol === 'epay_v1' ? result.payurl : result.pay_type === 'jump' ? result.pay_info : null;
     if (!/^[1-9]\d{0,63}$/.test(String(result.trade_no)) || typeof payurl !== 'string') throw new DemoError(502, '易支付没有返回有效订单号和跳转收银台。');
-    const checkout = new URL(payurl);
-    if (checkout.origin !== this.config.url || checkout.username || checkout.password || !/^\/checkout\/pct1_[A-Za-z0-9_-]{43}$/.test(checkout.pathname) || checkout.search || checkout.hash) throw new DemoError(502, '收银台地址与当前 PerPay 实例不一致。');
+    const checkout = parseCheckoutUrl(this.config.url, payurl);
+    if (!checkout) throw new DemoError(502, '收银台地址与当前 PerPay 实例不一致。');
     await onCreated?.({ order_id: String(result.trade_no), checkout_url: checkout.href });
     const order = await this.query({ trade_no: result.trade_no }, checkout.href);
     if (order.order_id !== String(result.trade_no) || order.merchant_order_no !== payload.merchant_order_no ||

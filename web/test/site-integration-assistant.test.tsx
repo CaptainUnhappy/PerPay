@@ -25,6 +25,7 @@ const site: Site = { secrets: { api_secret: true, webhook_secret: true },
 const configuration: SiteEpayConfiguration = {
   client_id: "site_alpha", pid: "10001", revision: 4, v1_enabled: true, v2_enabled: true,
   v1_key_version: 1, merchant_key_version: 1, platform_key_version: 1, public_origin: "https://pay.example.com",
+  public_base_url: "https://pay.example.com",
 };
 
 function mount(options: { dirty?: boolean; currentSite?: Site } = {}) {

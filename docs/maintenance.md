@@ -370,6 +370,7 @@ docker compose --profile maintenance run --rm maintenance health
 
 - `/healthz`：检查进程与数据库连接存活状态。
 - `/readyz`：检查服务接单就绪状态（支付宝配置完整、首次查账完成且自动确认正常时返回 `"status":"ready"`）。
+- 子路径部署时，外部访问的两个地址也要带挂载前缀（如 `https://你的域名/perpay/readyz`）；容器内健康检查仍使用根路径 `http://127.0.0.1:6190/healthz`。
 
 ### 外部监控
 

@@ -1,3 +1,5 @@
+import { stripBasePath } from "@/lib/base-path";
+
 export const BUSINESS_TIME_ZONE = "Asia/Shanghai";
 
 export const naturalCollator = new Intl.Collator(undefined, {
@@ -87,7 +89,7 @@ export function safeCheckoutUrl(value: string): string | null {
   try {
     const url = new URL(value, window.location.origin);
     return (url.protocol === "https:" || url.protocol === "http:") &&
-      /^\/checkout\/pct1_[A-Za-z0-9_-]{43}$/.test(url.pathname) &&
+      /^\/checkout\/pct1_[A-Za-z0-9_-]{43}$/.test(stripBasePath(url.pathname)) &&
       !url.username && !url.password ? url.href : null;
   } catch {
     return null;

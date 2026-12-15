@@ -41,6 +41,7 @@ function mountHeader({
     if (epay) return json({ data: {
       client_id: epay[1]!, pid: "10001", revision: 0, v1_enabled: true, v2_enabled: true,
       v1_key_version: 1, merchant_key_version: 1, platform_key_version: 1, public_origin: "https://pay.example.com",
+      public_base_url: "https://pay.example.com",
     } satisfies SiteEpayConfiguration });
     if (pathname.endsWith("/work-items/summary")) return json({ data: { total: 0 } });
     return undefined;

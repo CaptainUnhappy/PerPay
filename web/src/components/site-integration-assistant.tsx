@@ -366,8 +366,8 @@ function IntegrationContent({ site, siteDirty = false, disabled = false, showCli
       <FieldGroup className={showClientId || protocol !== "native" ? "grid min-w-0 grid-cols-1 gap-3 @lg/integration:grid-cols-2" : "grid min-w-0 grid-cols-1 gap-3"}>
         <Field className="settings-metric-tile gap-1.5">
           <FieldTitle className="text-xs text-muted-foreground">{protocol === "native" ? "PerPay 服务地址" : "易支付网关"}</FieldTitle>
-          {configuration.public_origin
-            ? <CopyValue value={configuration.public_origin.replace(/\/$/, "") + (protocol === "native" ? "" : "/")} label="复制接入地址" />
+          {configuration.public_base_url
+            ? <CopyValue value={configuration.public_base_url.replace(/\/$/, "") + (protocol === "native" ? "" : "/")} label="复制接入地址" />
             : <FieldDescription>请先配置服务端公开地址。</FieldDescription>}
         </Field>
         {(showClientId || protocol !== "native") && <Field className="settings-metric-tile gap-1.5">
